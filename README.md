@@ -1,298 +1,210 @@
-# Amr-x-ML
-AMR-X: Antibiotic Resistance Prediction Pipeline
+# AMR-X: Antibiotic Resistance Prediction System  
+### Machine Learning Pipeline for Clinical Decision Support
 
-This repository contains a complete machine learning pipeline for predicting antimicrobial resistance (AMR) using microbiology susceptibility data.
-The workflow includes:
+This repository contains the full data preparation, modeling, validation, and inference pipeline for **AMR-X**, a machine-learning–driven system designed to predict antibiotic resistance patterns using microbiology susceptibility data.
 
-Data upload and inspection
+The goal of AMR-X is to support clinicians, pharmacists, and surveillance programs by providing probabilistic resistance estimates, risk classifications, and organism–antibiotic response insights.
 
-Transformation of wide-format microbiology tables into long-format ML data
+---
 
-Data cleaning and encoding
+## 1. Overview
 
-Organism name standardization
+AMR-X predicts whether a microorganism will be resistant or non-resistant to a specific antibiotic using:
 
-Train/validation/test splits
+- Organism identity  
+- Antibiotic identity  
+- Historical susceptibility results  
 
-XGBoost model training with class imbalance handling
+The model uses **XGBoost**, trained through a structured ML pipeline including:
 
-Optimal decision-threshold tuning
+1. Data ingestion  
+2. Cleaning and transformation (long-format conversion of AST results)  
+3. Organism name standardization  
+4. Categorical encoding  
+5. Class imbalance handling  
+6. Train/validation/test split  
+7. Threshold optimization (Youden’s J)  
+8. Final model evaluation and deployment preparation  
 
-Inference with risk-zone stratification
+---
 
-Production-ready prediction function for backend integration
+## 2. Repository Structure
 
-1. Project Overview
+```
+AMR-X/
+│
+├── Phase_0_2_Preprocessing.ipynb      # Data preparation, cleaning, encoding
+├── Phase_3_Model_Training.ipynb       # ML training with validation/test split
+├── Phase_4_Inference.ipynb            # Production inference and risk analysis
+│
+├── amr_model.pkl                      # Trained XGBoost model
+├── model_metadata.json                # Metadata for inference
+├── organism_map.csv                   # Organism→code mapping
+├── antibiotic_map.csv                 # Antibiotic→code mapping
+├── amr_predict_production.py          # Backend-ready prediction function
+│
+└── README.md                          # Project documentation
+```
 
-AMR-X predicts whether a given organism–antibiotic pair is likely to be resistant or non-resistant, based on historical susceptibility data.
+---
 
-Core attributes of the model:
+## 3. Dataset Description
 
-Uses only scientifically valid predictors:
-organism_code and antibiotic_code
+The original dataset contains:
 
-Converts raw hospital-format susceptibility tables into ML-ready form
+- Microbiological isolates  
+- Antibiotic susceptibility results (S/I/R)  
+- Patient metadata (age, gender, comorbidities)  
 
-Provides a calibrated probability of resistance
+### After preprocessing:
 
-Produces clinically interpretable risk zones
+- 67,929 rows (each representing a unique organism–antibiotic test)  
+- 9 standardized organism classes  
+- 15 antibiotic agents  
+- Binary classification target:
+  - 0 = Non-Resistant (S/I)  
+  - 1 = Resistant (R)  
 
-Designed for deployment in the AMR-X web platform
+Intermediate isolates were grouped with Susceptible to ensure model stability.
 
-2. Pipeline Structure
-Phase 0 — Dataset Upload and Inspection
+---
 
-Supports both Google Colab and local environments:
+## 4. Preprocessing Pipeline (Phase 0–2)
 
-Detects execution environment automatically
+### Key steps:
 
-Allows upload of custom CSV files
+1. **CSV ingestion (local or Colab upload)**  
+2. **Transformation to long-format**  
+   Converts wide S/I/R columns into a tidy structure.  
+3. **Susceptibility cleaning**  
+   Standardizes heterogeneous labels (S, R, s, r, Intermediate, etc.)  
+4. **Organism name standardization (critical step)**  
+   Removes sample identifiers (e.g., “S597 Escherichia coli” → “Escherichia coli”).  
+5. **Categorical encoding** for organisms and antibiotics.  
+6. **Quality checks**  
+   Includes class imbalance, rare pairs, and missing values.  
+7. **Saving outputs**  
+   - `AMR_X_ML_ready.csv`  
+   - `organism_map.csv`  
+   - `antibiotic_map.csv`  
 
-Displays dataset summary, column names, and sample rows
+The preprocessing phase ensures that the dataset becomes scientifically valid and suitable for ML training.
 
-This design ensures full reproducibility for all team members.
+---
 
-Phase 1 — Transformation to Long Format
+## 5. Model Training Pipeline (Phase 3)
 
-Most hospital microbiology datasets are “wide”, with one row per sample and many antibiotic columns.
+### Model architecture:
+- **XGBoost binary classifier**
+- Features:
+  - `organism_code`
+  - `antibiotic_code`
 
-This phase reshapes the data into a long format:
+### Split:
+- 64% training  
+- 16% validation (for threshold tuning)  
+- 20% test (final evaluation)
 
-| organism | antibiotic | susceptibility |
+### Threshold Optimization:
+- Uses **Youden’s J statistic** to maximize:
+  
+  Sensitivity + Specificity − 1
 
-Each original row expands into multiple rows (one per antibiotic), increasing the dataset to 71,865 observations.
+Final optimal threshold: **0.415**
 
-Phase 2 — Data Cleaning and Encoding
+---
 
-This phase performs systematic preprocessing:
+## 6. Model Performance
 
-2.1 Susceptibility Cleaning
+### Test Set Results
 
-Converts susceptibility values to uppercase
+- Accuracy: **73.8%**  
+- Sensitivity (Resistant recall): **70.6%**  
+- Specificity: **75.4%**  
+- Precision (PPV): **58.1%**  
+- Negative Predictive Value: **84.1%**  
+- ROC-AUC: **0.775**
 
-Retains only the valid classes: S, I, R
+The model is suitable for **decision support**, not standalone clinical diagnosis.
 
-Removes invalid or missing entries
+---
 
-2.2 Organism Cleanup
+## 7. Risk Zone Classification (Phase 4)
 
-Strips whitespace
+Predicted resistant probabilities are mapped into three clinical risk zones:
 
-Removes invalid entries
+| Risk Zone       | Probability Range | Interpretation |
+|-----------------|------------------|----------------|
+| Low Risk        | P < 0.30         | Antibiotic likely effective |
+| Moderate Risk   | 0.30 ≤ P < 0.60  | Mixed susceptibility; caution advised |
+| High Risk       | P ≥ 0.60         | Likely resistant; avoid as first-line |
 
-2.3 Antibiotic Name Cleaning
+Results include:
 
-Standardizes naming
+- Prediction label  
+- Probability of resistance  
+- Risk zone  
+- Interpretation message  
+- Model confidence  
 
-Ensures uniformity across rows
+This module supports clinical UI/UX integration.
 
-2.4 Age/Gender Parsing
+---
 
-Extracts age and gender from strings such as “45/M”.
+## 8. Deployment (Production Function)
 
-2.5 Label Encoding
+The repository includes:
 
-Susceptibility is mapped as:
+`amr_predict_production.py`
 
-S → 1
+This file loads:
 
-I → 0
+- The trained model (`amr_model.pkl`)  
+- Threshold (`model_metadata.json`)  
+- Organism/antibiotic mapping tables  
 
-R → 2
+It exposes:
 
-2.6 Categorical Encoding
+```
+predict_amr(organism, antibiotic)
+```
 
-Organisms and antibiotics are converted into categorical codes used by the ML model.
+Which returns a JSON-friendly dictionary for backend/REST API usage.
 
-2.7 Artifact Generation
+---
 
-Outputs:
+## 9. Limitations
 
-AMR_X_ML_ready.csv
+- Model depends entirely on historical AST data distribution.  
+- Rare organism–antibiotic pairs may reduce accuracy.  
+- Cannot generalize to organisms or antibiotics not present in the training set.  
+- Does not incorporate genomic features or patient-specific clinical variables.  
 
-organism_map.csv
+---
 
-antibiotic_map.csv
+## 10. Future Work
 
-2.9 Quality Checks
+- Integration of genomic markers for AMR prediction  
+- Time-aware resistance trend modeling  
+- Explainability enhancements (SHAP)  
+- Integration with a clinical dashboard  
+- Geospatial AMR heat-mapping for Kerala districts  
 
-Includes:
+---
 
-Class imbalance evaluation
+## 11. Citation
 
-Pair frequency evaluation
+If using AMR-X for research or academic work, please cite this repository:
 
-Missing value inspection
+```
+AMR-X: Machine Learning–based Antibiotic Resistance Prediction System.
+Developed 2025.
+```
 
-Phase 2.5 — Organism Name Standardization (Critical Step)
+---
 
-Raw organism names often contain sample IDs, e.g.:
+## 12. License
 
-S597 Escherichia coli
-S1284 E. coli
+This project is released for academic and research purposes.  
+Commercial usage requires permission from the author.
 
-
-This phase:
-
-Removes sample prefixes
-
-Standardizes organism names (e.g., "E. coli" → "Escherichia coli")
-
-Reduces organism categories from 4,427 to 9 true biological organisms
-
-Re-encodes organism codes
-
-Updates mapping files
-
-This significantly improves scientific validity and model performance.
-
-3. Phase 3 — Final Model Training
-3.1 Data Splitting
-
-The dataset is divided into three stratified subsets:
-
-64% training
-
-16% validation
-
-20% testing
-
-This ensures reliable generalization and unbiased performance evaluation.
-
-3.2 Model Specification
-
-The model is an XGBoost binary classifier with:
-
-200 trees
-
-Depth 6
-
-Learning rate 0.1
-
-Natural class balancing via scale_pos_weight
-
-Log-loss evaluation metric
-
-3.3 Threshold Tuning (Youden’s J Statistic)
-
-Default threshold 0.5 is not optimal for imbalanced medical datasets.
-
-The model computes an optimal threshold that balances:
-
-Sensitivity (recall for resistant cases)
-
-Specificity (recall for non-resistant cases)
-
-Optimal threshold determined: 0.415
-
-3.4 Model Performance
-
-Validation Performance (threshold = 0.415):
-
-Accuracy: 75.5%
-
-Resistant recall: 73.4%
-
-Test Set Performance:
-
-Accuracy: 73.8%
-
-Sensitivity: 70.6%
-
-Specificity: 75.4%
-
-Precision: 58.1%
-
-Negative Predictive Value: 84.1%
-
-ROC-AUC: 0.775
-
-The model demonstrates moderate clinical performance.
-
-3.5 Artifacts Produced
-
-amr_model.pkl — trained XGBoost model
-
-model_metadata.json — threshold, performance, dataset info
-
-amr_confusion_matrix_final.png — visualization
-
-4. Phase 4 — Inference with Clinical Risk Zones
-
-The model outputs:
-
-Binary prediction
-
-Probability of resistance
-
-Confidence score
-
-Clinical risk category
-
-Risk Zone Definitions
-Risk Zone	Condition	Interpretation
-Low Risk	P < 0.30	Antibiotic likely effective
-Moderate Risk	0.30 ≤ P < 0.60	Use with caution
-High Risk	P ≥ 0.60	High resistance probability
-
-This stratification improves interpretability for clinicians and pharmacists.
-
-Production-Ready Backend Function
-
-A standalone Python module (amr_predict_production.py) is generated, containing:
-
-Model loading
-
-Mapping file loading
-
-Prediction logic
-
-Risk-zone classification
-
-JSON-compatible output structure
-
-This is directly usable inside a Flask or FastAPI backend.
-
-5. Repository Structure
-├── AMR_X_ML_ready.csv
-├── AMR_Dataset_Cleaned_Preprocessed.csv
-├── organism_map.csv
-├── antibiotic_map.csv
-├── amr_model.pkl
-├── model_metadata.json
-├── amr_predict_production.py
-├── amr_confusion_matrix_final.png
-├── notebook.ipynb
-└── README.md
-
-6. Advantages of This Pipeline
-
-Fully reproducible end-to-end processing
-
-Scientifically valid modeling choices
-
-Handles class imbalance appropriately
-
-Produces interpretable clinical outputs
-
-Easily deployable in a web backend
-
-Clean modular structure
-
-7. Future Work
-
-Potential extensions:
-
-Incorporation of clinical metadata (comorbidities, infection history)
-
-Spatiotemporal risk mapping across hospital wards or regions
-
-Time-series resistance forecasting
-
-Inclusion of additional organisms or antibiotics
-
-Integration of Bayesian uncertainty estimation
-
-8. License
-
-Specify project license here (MIT, Apache 2.0, etc.)
